@@ -8,6 +8,8 @@ on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
+  push:                      # changing this one file runs the check at once (used to test the alarm)
+    paths: ['.github/uptime-selftest']
 
 permissions: {}
 
