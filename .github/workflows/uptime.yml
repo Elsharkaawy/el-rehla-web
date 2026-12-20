@@ -1,0 +1,47 @@
+# Outside watcher for El-Rehla (staging). Every 10 minutes it asks the server one question: are you healthy?
+# The server answers "ok" only when its own 5-minute checks ran recently and no urgent alert is open.
+# When this job fails, GitHub e-mails the repository owner: that e-mail is the alarm.
+# The key below is the public app key that is already inside the web page; it is not a secret.
+name: Uptime check
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Ask the server if it is healthy
+        env:
+          API: https://dnnvmdjneeikxhrgjess.supabase.co
+          KEY: sb_publishable_ORRV_BMT7lQNacbV23OjNA_kcpYKlMr
+        run: |
+          why=""
+          for attempt in 1 2 3; do
+            out=$(curl -s -m 15 -o /tmp/body -w '%{http_code} %{time_total}' -X POST "$API/rest/v1/rpc/health" \
+                  -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}' || echo "000 15")
+            code=${out%% *}; secs=${out##* }
+            body=$(head -c 300 /tmp/body 2>/dev/null || true)
+            echo "attempt $attempt: http $code in ${secs}s -> $body"
+            if [ "$code" = "200" ] && echo "$body" | grep -q '"ok": *true'; then
+              if awk "BEGIN{exit !($secs < 8)}"; then echo "Healthy."; exit 0; fi
+              why="The server answered, but took ${secs} seconds."
+            elif [ "$code" = "200" ]; then
+              why="The server is up but reports a problem: an urgent alert is open, or its own checks stopped. Open the admin panel > System health."
+            else
+              why="The server did not answer correctly (http $code)."
+            fi
+            sleep 40
+          done
+          echo "::error::EL-REHLA is NOT healthy. $why"
+          exit 1
+      - name: Check that the web app opens
+        run: |
+          code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' https://elsharkaawy.github.io/el-rehla-web/ || echo 000)
+          echo "web page: http $code"
+          [ "$code" = "200" ] || { echo "::error::The web app did not open (http $code)."; exit 1; }
